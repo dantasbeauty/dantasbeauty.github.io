@@ -21,8 +21,6 @@
       var moreText = document.getElementById("moretext");
       var cartOpenBtn = document.getElementById("cartopen");
       var cartCountEl = document.getElementById("cartcount");
-      var cartFloat = document.getElementById("cartfloat");
-      var cartFloatText = document.getElementById("cartfloattext");
       var cartOverlay = document.getElementById("cartoverlay");
       var cartDrawer = document.getElementById("cartdrawer");
       var cartItemsEl = document.getElementById("cartitems");
@@ -34,13 +32,13 @@
       var PAGE = 48;
       var ARAB = "PERFUME ÁRABE ORIGINAL";
       var NO_CAT = "__sem_categoria__";
-      // Começa pelos árabes, de A a Z.
-      var activeMode = "cat"; // "cat" | "group" | "all"
-      var activeCat = ARAB;
+      // A vitrine começa pelos árabes. Só restringe a busca após uma escolha explícita.
+      var activeMode = "all";
+      var activeCat = "";
       var activeGroup = "";
       var sortMode = "az";
       var catsExpanded = false;
-      var VISIBLE_CHIPS = 14;
+      var VISIBLE_CHIPS = 10;
       var shownCount = PAGE;
       var currentList = [];
       // Carrinho da sessão: id do produto -> quantidade, na ordem em que entrou.
@@ -49,7 +47,7 @@
       var cartLastFocus = null;
       
       var GROUP_LABELS = { perfumes: "Perfumes", splash: "Body Splash e Corpo", maquiagem: "Maquiagem", cabelo: "Cabelo", infantil: "Infantil", outros: "Outros" };
-      var SORT_LABELS = { relevancia: "mais relevantes primeiro", az: "nome de A a Z", za: "nome de Z a A", "preco-maior": "preço do maior para o menor", "preco-menor": "preço do menor para o maior" };
+      var SORT_LABELS = { relevancia: "mais relevantes primeiro", az: "nome de A a Z", za: "nome de Z a A", "preco-maior": "maior preço estimado primeiro", "preco-menor": "menor preço estimado primeiro" };
 
       function esc(s) {
         return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -92,6 +90,7 @@
             (prof ? '<p class="profile-line">' + esc(prof) + '</p>' : '') +
             (p.desc ? '<p class="meta">' + esc(p.desc) + '</p>' : '') +
             '<div class="spacer"></div>' +
+            '<p class="note">Preço sob consulta</p>' +
             '<div class="card-actions">' +
               '<button class="btn btn-gold add-btn' + (cartQty(p.id) ? ' in-cart' : '') + '" type="button" data-add="' + p.id + '" aria-label="Adicionar ' + esc(p.n) + ' ao carrinho">' + addLabel(p) + '</button>' +
               '<a class="direct-link" href="' + DIRECT + '" target="_blank" rel="noopener">Pedir no direct</a>' +
@@ -110,7 +109,8 @@
       }
       function nameKey(p) { return p.n.replace(/^[^0-9A-Za-zÀ-ÖØ-öø-ÿ]+/, ""); }
       function cardCat(p) { return prettyCat(primaryCat(p)); }
-      function byName(a, b) { return nameKey(a).localeCompare(nameKey(b), "pt-BR", { numeric: true, sensitivity: "base" }); }
+      var nameOrder = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+      function byName(a, b) { return nameOrder.compare(nameKey(a), nameKey(b)); }
       var CAT_LABELS = {
         "PERFUME ÁRABE ORIGINAL": "Perfumes Árabes",
         "Afeer": "Afeer — Inspirados Árabes",
@@ -156,7 +156,6 @@
       }
       function activeLabel() {
         if (favMode) return "Meus favoritos";
-        if (lastSmart && lastSmart.active) return "Busca inteligente";
         if (activeMode === "cat") return prettyCat(activeCat);
         if (activeMode === "group") return GROUP_LABELS[activeGroup] || activeGroup;
         return "Todas as categorias";
@@ -195,6 +194,7 @@
           return dir * byName(a, b);
         });
         updateSmartUI(smart);
+        syncBottomNav();
       }
 
       function render() {
@@ -237,8 +237,8 @@
           esc(label) + ' <span class="q">' + fmt(q) + "</span></button>";
       }
       function renderChips() {
-        var chips = [chipHTML(ARAB, "Perfumes Árabes", CATEGORIES[0].q, true), chipHTML("", "Todas as categorias", TOTAL_CATALOGO, false)];
-        CATEGORIES.slice(1).forEach(function (c) { chips.push(chipHTML(c.n, prettyCat(c.n), c.q, false)); });
+        var chips = [chipHTML("", "Todas as categorias", TOTAL_CATALOGO, true)];
+        CATEGORIES.forEach(function (c) { chips.push(chipHTML(c.n, prettyCat(c.n), c.q, false)); });
         var noCatQ = PRODUCTS.filter(function (p) { return !catsOf(p).length; }).length;
         if (noCatQ) chips.push(chipHTML(NO_CAT, "Outros produtos", noCatQ, false));
         var visible = catsExpanded ? chips : chips.slice(0, VISIBLE_CHIPS);
@@ -254,23 +254,22 @@
         catChips.querySelectorAll("[data-chip]").forEach(function (b) {
           b.addEventListener("click", function () {
             var v = b.getAttribute("data-chip");
-            if (v === "") { activeMode = "all"; activeCat = ""; }
-            else { activeMode = "cat"; activeCat = v; }
-            activeGroup = "";
-            favMode = false;
-            renderChips();
-            resetAndRender();
+            setCategory(v);
+            document.querySelector("#categorypanel summary").focus();
           });
         });
       }
       function setGroup(group) {
         favMode = false;
+        searchInput.value = "";
+        document.getElementById("categorypanel").open = false;
         activeMode = "group"; activeGroup = group; activeCat = "";
         renderChips(); resetAndRender();
       }
       function setCategory(name) {
         favMode = false;
-        activeMode = "cat"; activeCat = name; activeGroup = "";
+        activeMode = name ? "cat" : "all"; activeCat = name; activeGroup = "";
+        document.getElementById("categorypanel").open = false;
         renderChips(); resetAndRender();
       }
 
@@ -331,8 +330,6 @@
         cartCountEl.textContent = total;
         cartCountEl.hidden = !total;
         cartOpenBtn.setAttribute("aria-label", total ? "Abrir o carrinho, " + total + (total === 1 ? " item" : " itens") : "Abrir o carrinho");
-        cartFloat.hidden = !total;
-        cartFloatText.textContent = "Carrinho · " + total + (total === 1 ? " item" : " itens");
         cartHeadCount.textContent = total ? total + (total === 1 ? " item" : " itens") : "";
         cartFoot.hidden = !total;
         if (!total) {
@@ -431,7 +428,6 @@
         else if (rem) setCartQty(rem.getAttribute("data-remove"), 0);
       });
       cartOpenBtn.addEventListener("click", openCart);
-      cartFloat.addEventListener("click", openCart);
       document.getElementById("cartclose").addEventListener("click", closeCart);
       cartOverlay.addEventListener("click", closeCart);
       document.addEventListener("keydown", function (e) {
@@ -481,15 +477,19 @@
       });
       document.querySelectorAll("[data-cat-name]").forEach(function (el) {
         el.addEventListener("click", function () {
+          searchInput.value = "";
           setCategory(el.getAttribute("data-cat-name"));
           document.getElementById("catalogo").scrollIntoView({ behavior: "smooth" });
         });
       });
       document.getElementById("searchall").addEventListener("click", function () {
-        activeMode = "all"; activeCat = ""; activeGroup = ""; renderChips(); resetAndRender();
+        setCategory("");
+        searchInput.focus();
       });
       document.getElementById("clearfilters").addEventListener("click", function () {
-        searchInput.value = ""; sortMode = "az"; sortSelect.value = "az"; favMode = false; setCategory(ARAB);
+        searchInput.value = ""; sortMode = "az"; sortSelect.value = "az";
+        setCategory("");
+        searchInput.focus();
       });
       var searchTimer=null; searchInput.addEventListener("input", function(){ clearTimeout(searchTimer); searchTimer=setTimeout(resetAndRender,120); });
       moreBtn.addEventListener("click", function () { shownCount += PAGE; render(); });
@@ -540,7 +540,8 @@
       ];
       function tagsOf(p) {
         if (p._tags) return p._tags;
-        var hay = normTxt(p.n + " " + (p.desc || ""));
+        // Cores da embalagem não são notas olfativas.
+        var hay = normTxt(p.n.split(" · ")[0] + " " + (p.desc || ""));
         var tags = [];
         Object.keys(TAG_WORDS).forEach(function (tag) {
           if (TAG_WORDS[tag].some(function (w) { return hay.indexOf(w) !== -1; })) tags.push(tag);
@@ -566,7 +567,7 @@
       }
       function isGiftable(p) {
         var name = normTxt(p.n), cat = normTxt(primaryCat(p));
-        if (/tester|caixa amassada|decante|tubete/.test(name + " " + cat)) return false;
+        if (/tester|amassad|sem caixa|sem plastico|caixa aberta|outlet|decante|tubete/.test(name + " " + cat)) return false;
         if (name.indexOf("kit") !== -1) return true;
         if (p.g !== "perfumes") return false;
         return p.v >= 28;
@@ -576,6 +577,7 @@
       var BUDGET_ANCHORS = [[80, 4], [150, 20], [200, 30], [260, 36], [300, 49], [330, 56], [350, 62], [400, 72], [500, 85], [700, 100], [1000, 115]];
       function budgetMaxV(budget) {
         if (!budget) return 999;
+        if (budget < BUDGET_ANCHORS[0][0]) return -1;
         for (var i = 0; i < BUDGET_ANCHORS.length; i++) {
           if (budget <= BUDGET_ANCHORS[i][0]) {
             if (!i) return BUDGET_ANCHORS[0][1];
@@ -599,30 +601,31 @@
         var q = normTxt(raw).trim();
         var smart = { active: !!q, intent: false, tags: [], gift: false, kit: false, gender: "", budget: 0, maxV: 999, tokens: [], labels: [] };
         if (!q) return smart;
-        var rest = " " + q + " ";
+        var rest = " " + q.replace(/^ref(?:erencia)?[. ]+/, "").replace(/(\d)\.(?=\d{3}\b)/g, "$1") + " ";
         var m = rest.match(/(?:ate|maximo de|maximo|abaixo de|menos de|no maximo)\s*(?:r\$)?\s*(\d{2,4}(?:[.,]\d{1,2})?)/)
              || rest.match(/(?:r\$)\s*(\d{2,4}(?:[.,]\d{1,2})?)/)
              || rest.match(/(\d{3,4})\s*(?:reais|real)\b/);
         if (m) {
           smart.budget = Math.round(parseFloat(m[1].replace(",", ".")));
           smart.maxV = budgetMaxV(smart.budget);
-          smart.labels.push("até R$ " + smart.budget);
+          smart.labels.push("até R$ " + fmt(smart.budget) + " (estimativa)");
           rest = rest.replace(m[0], " ");
         }
-        if (/\bbarato\b|\beconomico\b|\bpromocao\b/.test(rest) && !smart.budget) { smart.budget = 200; smart.maxV = budgetMaxV(200); smart.labels.push("mais em conta"); }
+        if (/\bbarato\b|\beconomico\b|\bpromocao\b/.test(rest) && !smart.budget) { smart.budget = 200; smart.maxV = budgetMaxV(200); smart.labels.push("faixa econômica estimada"); }
         if (/presente|presentear|aniversario|natal|dia das maes|namorada|namorado/.test(rest)) { smart.gift = true; smart.labels.push("para presente"); }
         if (/\bkit\b|\bkits\b/.test(rest)) { smart.kit = true; smart.labels.push("kit"); }
         if (/\bfeminino\b|\bfeminina\b|\bmulher\b|\bela\b|\bmenina\b/.test(rest)) { smart.gender = "feminino"; smart.labels.push("feminino"); }
         if (/\bmasculino\b|\bmasculina\b|\bhomem\b|\bele\b|\bmenino\b/.test(rest)) { smart.gender = "masculino"; smart.labels.push("masculino"); }
         rest.split(/[^a-z0-9]+/).forEach(function (tok) {
           if (!tok) return;
-          if (INTENT_WORDS[tok]) {
+          if (tok === "rosa" && /\b(infinity|musamam|tampa|frasco|cor)\b/.test(rest)) { smart.tokens.push(tok); return; }
+          if (Object.prototype.hasOwnProperty.call(INTENT_WORDS, tok)) {
             var tag = INTENT_WORDS[tok];
             if (smart.tags.indexOf(tag) === -1) { smart.tags.push(tag); smart.labels.push(TAG_LABELS[tag].toLowerCase()); }
             return;
           }
           if (STOP_WORDS.indexOf(tok) !== -1) return;
-          if (["presente","presentear","aniversario","natal","kit","kits","feminino","feminina","masculino","masculina","mulher","homem","barato","economico","promocao","menos","abaixo","maximo","r"].indexOf(tok) !== -1) return;
+          if (["presente","presentear","aniversario","natal","ela","ele","menina","menino","namorada","namorado","kit","kits","feminino","feminina","masculino","masculina","mulher","homem","barato","economico","promocao","menos","abaixo","maximo","r"].indexOf(tok) !== -1) return;
           smart.tokens.push(tok); // numeros ficam: "212" busca 212
         });
         smart.intent = !!(smart.tags.length || smart.gift || smart.kit || smart.gender || smart.budget);
@@ -630,19 +633,17 @@
       }
       function smartMatch(p, smart) {
         if (!smart.active) return true;
-        if (smart.budget && p.v > smart.maxV) return false;
+        if (smart.budget && (!Number.isFinite(p.v) || p.v > smart.maxV)) return false;
         if (smart.kit && normTxt(p.n).indexOf("kit") === -1) return false;
         if (smart.gift && !isGiftable(p)) return false;
-        if (smart.gender) {
-          var g = genderOf(p);
-          if (g && g !== smart.gender) return false;
-        }
+        if (smart.gender && genderOf(p) !== smart.gender &&
+            !/\bunissex\b/.test(normTxt(p.n + " " + (p.desc || "")))) return false;
         if (smart.tags.length) {
           var tags = tagsOf(p);
           if (!smart.tags.every(function (t) { return tags.indexOf(t) !== -1; })) return false;
         }
         if (smart.tokens.length) {
-          var hay = p._hay || (p._hay = normTxt(p.n + " " + (p.desc || "") + " " + catsOf(p).join(" ") + " " + p.id));
+          var hay = p._hay || (p._hay = normTxt(p.n + " " + (p.desc || "") + " " + catsOf(p).join(" ") + " " + cardCat(p) + " " + p.id));
           if (!smart.tokens.every(function (t) { return hay.indexOf(t) !== -1; })) return false;
         }
         return true;
@@ -665,18 +666,26 @@
       }
       function updateSmartUI(smart) {
         var el = document.getElementById("smartsummary");
+        var panel = document.getElementById("categorypanel");
+        panel.hidden = favMode;
+        document.getElementById("categorylabel").textContent = activeLabel();
+        document.getElementById("searchall").hidden = !favMode && activeMode === "all";
         if (favMode) {
           el.textContent = favOrder.length ? "Mostrando seus favoritos. Toque no coração de um produto para tirar da lista." : "Você ainda não favoritou nada. Toque no coração de um produto para guardar aqui.";
-        } else if (smart && smart.intent) {
-          el.textContent = "Busca inteligente em " + activeLabel() + ": " + smart.labels.join(" · ") + ". Valores confirmados na conversa.";
-        } else if (smart && smart.active) {
-          el.textContent = "Buscando em " + activeLabel() + ". Troque a categoria para buscar em outro lugar.";
+        } else if (smart.budget && smart.maxV < 0) {
+          el.textContent = "Sem estimativas para essa faixa. Consulte a loja para conferir opções nesse valor.";
+        } else if (smart.budget || sortMode.indexOf("preco-") === 0) {
+          el.textContent = "Faixas de preço aproximadas. Confirme o valor com a loja antes de pedir.";
+        } else if (smart.active && activeMode !== "all") {
+          el.textContent = "Filtro ativo: " + activeLabel() + ".";
         } else {
-          el.textContent = "Experimente buscar pelo cheiro: “doce para presente até R$ 300”, “floral feminino”, “amadeirado masculino”…";
+          el.textContent = "";
         }
+        el.hidden = !el.textContent;
         var bar = document.getElementById("favbar");
         bar.hidden = !favMode;
         if (favMode) {
+          document.getElementById("favwhats").hidden = !favOrder.length;
           document.getElementById("favbartext").textContent = "Meus favoritos · " + favOrder.length + (favOrder.length === 1 ? " produto" : " produtos");
           var lines = ["Olá! Separei meus favoritos no site da Dantas Beauty:", ""];
           favOrder.forEach(function (id) { var p=PRODUCTS_BY_ID[id]; lines.push("• " + p.n + " (Ref. " + p.id + ")"); });
@@ -685,18 +694,15 @@
         }
       }
       function runSmartSearch(text) {
-        favMode = false;
-        activeMode = "all"; activeCat = ""; activeGroup = "";
         sortMode = "relevancia"; sortSelect.value = "relevancia";
-        renderChips();
         searchInput.value = text;
-        resetAndRender();
+        setCategory("");
         document.getElementById("catalogo").scrollIntoView({ behavior: "smooth" });
       }
       document.querySelectorAll("[data-smart]").forEach(function (b) {
         b.addEventListener("click", function () { runSmartSearch(b.getAttribute("data-smart")); });
       });
-      document.getElementById("allkits").addEventListener("click", function () { runSmartSearch("kit para presente"); });
+      document.getElementById("allkits").addEventListener("click", function () { runSmartSearch("kit"); });
       document.getElementById("giftsearch").addEventListener("click", function () { runSmartSearch("para presente até R$ 300"); });
 
       /* Favoritos (só nesta visita, igual ao carrinho) */
@@ -727,7 +733,7 @@
         } else {
           favs[id] = true;
           favOrder.push(id);
-          toast("Favoritado ♥ Veja em Favoritos, no topo");
+          toast("Salvo nos favoritos ♥");
         }
         saveFavs();
         renderFavCount();
@@ -743,8 +749,8 @@
       document.getElementById("favopen").addEventListener("click", showFavs);
       document.getElementById("favchip").addEventListener("click", showFavs);
       document.getElementById("favback").addEventListener("click", function () {
-        favMode = false;
-        setCategory(ARAB);
+        searchInput.value = "";
+        setCategory("");
       });
 
       /* Comparar 2 perfumes */
@@ -752,6 +758,7 @@
       function renderCompareBar() {
         var bar = document.getElementById("comparebar");
         bar.hidden = !compareList.length;
+        document.body.classList.toggle("comparing", !bar.hidden);
         if (!compareList.length) return;
         function shortName(p) {
           var n = p.n.replace(/^(Perfume Árabe Original|Perfume Árabe|Perfume Feminino|Perfume Masculino|Perfume Original|Lattafa|Armaf)\s+/i, "");
@@ -950,21 +957,50 @@
       }
 
 
+      /* Navegação compacta */
+      var menuButton = document.getElementById("navtoggle");
+      var menu = document.getElementById("mainnav");
+      function setMenu(open) {
+        menuButton.setAttribute("aria-expanded", String(open));
+        menu.classList.toggle("expanded", open);
+      }
+      menuButton.addEventListener("click", function () {
+        setMenu(menuButton.getAttribute("aria-expanded") !== "true");
+      });
+      document.addEventListener("click", function (event) {
+        if (!menuButton.contains(event.target)) setMenu(false);
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && menuButton.getAttribute("aria-expanded") === "true") {
+          setMenu(false);
+          menuButton.focus();
+        }
+      });
+      // Sair dos favoritos também deve restaurar a lista e o filtro visível.
+      function leaveFavorites() {
+        if (!favMode) return;
+        searchInput.value = "";
+        setCategory("");
+      }
+      document.querySelectorAll('a[href="#catalogo"], a[href="#inicio"]').forEach(function (link) {
+        link.addEventListener("click", leaveFavorites);
+      });
+
       /* Barra inferior + instalar app + service worker */
       function syncBottomNav(){
         var cc=document.getElementById("bncartcount"), fc=document.getElementById("bnfavcount");
         if(cc){ var t=cartTotal(); cc.textContent=t; cc.hidden=!t; }
         if(fc){ fc.textContent=favOrder.length; fc.hidden=!favOrder.length; }
         document.querySelectorAll("[data-nav]").forEach(function(b){
-          var cur=(b.getAttribute("data-nav")==="favoritos"&&favMode)||(b.getAttribute("data-nav")==="catalogo"&&!favMode);
+          var cur=b.getAttribute("data-nav")==="favoritos" && favMode;
           if(cur) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current");
         });
       }
       document.querySelectorAll("[data-nav]").forEach(function(b){
         b.addEventListener("click",function(){
           var v=b.getAttribute("data-nav");
-          if(v==="inicio"){ favMode=false; document.getElementById("inicio").scrollIntoView({behavior:"smooth"}); syncBottomNav(); }
-          else if(v==="catalogo"){ favMode=false; resetAndRender(); document.getElementById("catalogo").scrollIntoView({behavior:"smooth"}); }
+          if(v==="inicio"){ leaveFavorites(); document.getElementById("inicio").scrollIntoView({behavior:"smooth"}); syncBottomNav(); }
+          else if(v==="catalogo"){ leaveFavorites(); document.getElementById("catalogo").scrollIntoView({behavior:"smooth"}); }
           else if(v==="favoritos"){ showFavs(); }
           else if(v==="carrinho"){ openCart(); }
         });
@@ -1000,6 +1036,9 @@
 
       function initCatalog(data){
         PRODUCTS=data.produtos||[]; CATEGORIES=data.categorias||[]; TOTAL_CATALOGO=data.total||PRODUCTS.length;
+        document.getElementById("catalogtotal").textContent = fmt(PRODUCTS.length) + " produtos";
+        var arab = CATEGORIES.find(function (c) { return c.n === ARAB; });
+        document.getElementById("arabcount").textContent = arab ? fmt(arab.q) + " produtos" : "Perfumes árabes";
         PRODUCTS_BY_ID={};
         PRODUCTS.forEach(function(p){ PRODUCTS_BY_ID[p.id]=p; });
         BEST_NAMES.forEach(function(n){ var p=findByName(n); if(p) p._best=true; });
